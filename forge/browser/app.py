@@ -471,11 +471,121 @@ def app_icon_path():
 _SINGLE_INSTANCE_NAME = "forge-browser"
 
 
-def _take_single_instance():
+def _show_ping_bytes(start_url=None):
+    """The single-instance ping payload: b"show" alone, or one
+    line carrying the start URL after a tab. One small line,
+    always: tabs and newlines inside the URL become spaces, so
+    the payload can never grow a second line."""
+    if not start_url:
+        return b"show"
+    cleaned = " ".join(
+        str(start_url).replace("\t", " ").splitlines()).strip()
+    if not cleaned:
+        return b"show"
+    return ("show\t" + cleaned + "\n").encode("utf-8")
+
+
+def _parse_show_ping(data):
+    """The URL text a show ping carries, or None for a bare ping
+    (the old b"show" included: it carries nothing)."""
+    if isinstance(data, (bytes, bytearray)):
+        text = bytes(data).decode("utf-8", "replace")
+    else:
+        text = str(data or "")
+    text = text.strip()
+    if not text.startswith("show"):
+        return None
+    rest = text[len("show"):].strip(" \t\r\n")
+    return rest or None
+
+
+def _resolve_ping_url(text, server):
+    """What a pinged URL opens in the running window: the
+    address bar's own resolution (webui.resolve_address) against
+    the app's page server, so words open the keyless search page
+    and a bare host gets its scheme, exactly as if the person
+    had typed it."""
+    from .webui import resolve_address
+    kind, target = resolve_address(text)
+    if kind == "search":
+        return server.search_url(target)
+    if target == "/":
+        return server.home_url
+    return target
+
+
+def _raise_window(window):
+    window.showNormal()
+    window.raise_()
+    window.activateWindow()
+
+
+def _apply_show_ping(window, data):
+    """Act on one show ping: a carried URL opens in a new tab of
+    the running window; a bare ping only raises the window, as
+    it always has."""
+    url_text = _parse_show_ping(data)
+    if url_text:
+        opener = getattr(window, "_open_ping_url", None)
+        if opener is not None:
+            try:
+                opener(url_text)
+            except Exception as exc:
+                _log_error(f"Could not open the pinged URL "
+                           f"{url_text!r}: {exc}")
+    _raise_window(window)
+
+
+def app_jobs_path():
+    """~/.forge/app-jobs.json: where the running window writes
+    how to reach its window-job endpoint (port + per-launch
+    token), so another program on this PC can hand it a job
+    that runs in the window itself (docs/DOORWAY.md)."""
+    return os.path.join(os.path.expanduser("~"), ".forge",
+                        "app-jobs.json")
+
+
+def write_app_jobs_file(server):
+    """Write the window-job discovery file, 0600 (it carries
+    the per-launch token). True when written. On failure the
+    app still runs normally, jobs are just unavailable, and
+    the failure lands in the debug log."""
+    path = app_jobs_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                     0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"port": server.port, "token": server.token},
+                      handle)
+        # A file left by an older run could carry wider perms;
+        # the token must not sit world-readable.
+        os.chmod(path, 0o600)
+        return True
+    except OSError as exc:
+        _log_error(f"Could not write the window-job file "
+                   f"{path}: {exc}")
+        return False
+
+
+def remove_app_jobs_file():
+    """Drop the discovery file on exit: a stale one would point
+    clients at a window that is gone."""
+    try:
+        os.unlink(app_jobs_path())
+    except OSError:
+        pass
+
+
+def _take_single_instance(start_url=None):
     """First instance: (lock, server) to hold for the app's life.
 
     Second instance: asks the running copy to show itself and
     returns None — the caller exits without opening a window.
+    Called with no URL (plain _take_single_instance()) a second
+    launch behaves exactly as it always has; with a start URL
+    the ping carries it, and the running copy opens it in a
+    new tab (see _handle_show_request).
     A lock whose owner died is retakable at once (stale time 0),
     so a crash never blocks a relaunch; a stale local socket is
     removed before listening. When the lock is held but no server
@@ -495,7 +605,7 @@ def _take_single_instance():
         sock = QLocalSocket()
         sock.connectToServer(_SINGLE_INSTANCE_NAME)
         if sock.waitForConnected(1000):
-            sock.write(b"show")
+            sock.write(_show_ping_bytes(start_url))
             sock.waitForBytesWritten(1000)
             sock.disconnectFromServer()
         else:
@@ -510,14 +620,135 @@ def _take_single_instance():
 
 
 def _handle_show_request(server, window):
-    """A second launch pinged the running copy: raise its window.
-    The connection itself is the signal — no payload to read."""
+    """A second launch pinged the running copy. The ping may
+    carry a start URL (see _show_ping_bytes); a bare ping only
+    raises the window. Bytes that already arrived are handled
+    at once; the rest is collected until the sender hangs up,
+    the line lands, or a short timer runs out, whichever comes
+    first, so a live connection never waits on a slow sender."""
+    from PySide6 import QtCore
+    from PySide6.QtNetwork import QLocalSocket
     sock = server.nextPendingConnection()
-    if sock is not None:
-        sock.disconnectFromServer()
-    window.showNormal()
-    window.raise_()
-    window.activateWindow()
+    if sock is None:
+        _raise_window(window)
+        return
+    chunks = []
+    state = {"finished": False}
+
+    def finish():
+        if state["finished"]:
+            return
+        state["finished"] = True
+        try:
+            rest = bytes(sock.readAll())
+            if rest:
+                chunks.append(rest)
+        except Exception:
+            pass
+        try:
+            sock.disconnectFromServer()
+        except Exception:
+            pass
+        sock.deleteLater()
+        _apply_show_ping(window, b"".join(chunks))
+
+    def on_ready_read():
+        try:
+            data = bytes(sock.readAll())
+        except Exception:
+            data = b""
+        if data:
+            chunks.append(data)
+        if b"\n" in data:
+            finish()
+
+    # The sender may have written and hung up before the
+    # connection was accepted: whatever is already here is
+    # handled synchronously, and a peer that is already gone
+    # (or sent the whole old bare ping) finishes at once too.
+    if sock.bytesAvailable() > 0:
+        on_ready_read()
+    if not state["finished"]:
+        if b"".join(chunks) == b"show":
+            finish()
+        elif sock.state() in (
+                QLocalSocket.LocalSocketState.ClosingState,
+                QLocalSocket.LocalSocketState.UnconnectedState):
+            finish()
+    if state["finished"]:
+        return
+    sock.readyRead.connect(on_ready_read)
+    sock.disconnected.connect(finish)
+    QtCore.QTimer.singleShot(500, finish)
+
+
+def _window_barrier_message(barrier):
+    """The plain failure for a window job on a page that needs a
+    human. The tab stays open in the window: that is the
+    handoff, the person clears the gate in the tab they can
+    see."""
+    kind = barrier.get("kind")
+    if kind == "captcha":
+        return ("the page asks for a human check (CAPTCHA); its "
+                "tab is open in the Forge Browser window, so the "
+                "person can clear it there")
+    if kind == "login":
+        return ("the page wants a login; its tab is open in the "
+                "Forge Browser window, so the person can log in "
+                "there")
+    return barrier.get("note") or (
+        "the page needs a human; its tab is open in the Forge "
+        "Browser window")
+
+
+def _install_window_jobs(server, window):
+    """Give the local page server its window-job handler
+    (v0.15): another program on this PC can POST an open job
+    and the running window does the browsing in a real tab
+    (docs/DOORWAY.md, the window path). Validation and fencing
+    happen here, on the server's thread; the work itself is
+    handed to the window's UI thread through its
+    window_job_requested signal, and this handler waits for
+    the answer. Jobs run one at a time: the lock is held for
+    the whole job, so a second job waits, mirroring the
+    doorway."""
+    from ._http import check_fetch_url
+    lock = threading.Lock()
+
+    def handle_window_job(payload):
+        if not isinstance(payload, dict):
+            return 400, {"error": "the job must be a JSON object"}
+        if payload.get("type") != "open":
+            return 400, {"error": "window jobs only take an open "
+                                  "job in this version"}
+        url = payload.get("url")
+        if not isinstance(url, str) or not url.strip():
+            return 400, {"error": "an open job needs a url"}
+        url = url.strip()
+        if not url.startswith(("http://", "https://")):
+            return 400, {"error": f"open only takes http(s) "
+                                  f"pages, refused {url!r}"}
+        # The fence, same as fetch and the doorway: local
+        # addresses are refused unless this app's own
+        # allow-local switch (FORGE_BROWSER_ALLOW_LOCAL) is on.
+        try:
+            check_fetch_url(url)
+        except BrowserError as exc:
+            return 400, {"error": str(exc)}
+        with lock:
+            job = {"url": url, "done": threading.Event(), "box": {}}
+            window.window_job_requested.emit(job)
+            if not job["done"].wait(timeout=150):
+                return 200, {"state": "failed",
+                             "error": "the window did not finish "
+                                      "the job in time"}
+            return job["box"].get(
+                "answer",
+                (200, {"state": "failed",
+                       "error": "the job ended without an "
+                                "answer"}))
+
+    server.job_handler = handle_window_job
 
 
 def create_window(server, profile, start_url=None):
@@ -566,6 +797,7 @@ def create_window(server, profile, start_url=None):
         update_check_done = QtCore.Signal(object)  # v0.12: check result dict
         update_progress = QtCore.Signal(str, int, int)  # v0.12: phase, got, total
         update_install_done = QtCore.Signal(bool, str)  # v0.12: ok, version/reason
+        window_job_requested = QtCore.Signal(object)  # v0.15: a window job dict
 
         def __init__(self):
             super().__init__()
@@ -638,6 +870,7 @@ def create_window(server, profile, start_url=None):
             self.update_check_done.connect(self._on_update_check_done)
             self.update_progress.connect(self._on_update_progress)
             self.update_install_done.connect(self._on_update_install_done)
+            self.window_job_requested.connect(self._run_window_job)
             # v0.12: update state — one check and one install at
             # a time; the progress dialog while a download runs.
             self._update_check_running = False
@@ -1507,6 +1740,192 @@ def create_window(server, profile, start_url=None):
                 # page hook can't see this one).
                 self._unmark_agent(view)
                 view.load(QtCore.QUrl(target))
+
+        def _open_ping_url(self, text):
+            """A second launch handed this window a start URL:
+            open it in a new tab, resolved the way the address
+            bar resolves (words go to the keyless search page)."""
+            self.new_tab(_resolve_ping_url(text, server))
+
+        # --- window jobs (v0.15) --------------------------------
+        # Another program on this PC hands the running window a
+        # browsing job (see _install_window_jobs); the job runs
+        # here, on the UI thread, in a real agent tab the person
+        # can watch.
+
+        def _run_window_job(self, job):
+            """Start one window job: raise the window once, open
+            the URL in a new agent tab, and wait for the load.
+            The answer dict lands in job["box"] and job["done"]
+            is set on every exit path (see _finish_window_job)."""
+            import secrets
+            from .doorway import doorway_dir
+            state = {"finished": False, "view": None,
+                     "on_loaded": None}
+            job["_state"] = state
+            try:
+                job_id = secrets.token_hex(8)
+                job_dir = os.path.join(doorway_dir(), job_id)
+                os.makedirs(job_dir, exist_ok=True)
+                job["_dir"] = job_dir
+                # The person should see the job happen: the
+                # window raises once, at the start, never again
+                # per step.
+                self.showNormal()
+                self.raise_()
+                self.activateWindow()
+                view = self.new_tab(job["url"], agent=True)
+                state["view"] = view
+
+                def on_timeout():
+                    self._finish_window_job(
+                        job, (200, {
+                            "state": "failed",
+                            "error": "the page did not finish "
+                                     "loading within 45 seconds; "
+                                     "its tab is still open in "
+                                     "the window"}))
+
+                def on_loaded(ok):
+                    if state["finished"]:
+                        return
+                    if not ok:
+                        self._finish_window_job(
+                            job, (200, {
+                                "state": "failed",
+                                "error": "the page could not be "
+                                         "loaded; its tab is "
+                                         "still open in the "
+                                         "window"}))
+                        return
+                    self._read_window_job_page(job, view)
+
+                state["on_loaded"] = on_loaded
+                view.loadFinished.connect(on_loaded)
+                QtCore.QTimer.singleShot(45000, on_timeout)
+            except Exception as exc:
+                _log_error(f"Window job failed to start: {exc}")
+                self._finish_window_job(
+                    job, (200, {"state": "failed",
+                                "error": "the window could not "
+                                         "start the job"}))
+
+        def _finish_window_job(self, job, answer):
+            """Answer a window job exactly once: record the
+            answer for the waiting handler thread and wake it."""
+            state = job.get("_state") or {}
+            if state.get("finished"):
+                return
+            state["finished"] = True
+            view = state.get("view")
+            on_loaded = state.get("on_loaded")
+            if view is not None and on_loaded is not None:
+                try:
+                    view.loadFinished.disconnect(on_loaded)
+                except (RuntimeError, TypeError):
+                    pass
+            job["box"]["answer"] = answer
+            job["done"].set()
+
+        def _read_window_job_page(self, job, view):
+            """The job's tab finished loading: read the rendered
+            page the way the doorway reads (rendered HTML
+            through html_to_markdown), check it for barriers,
+            save the screenshot and the full markdown under
+            ~/.forge/doorway/<job-id>/, and answer. The tab
+            stays open either way."""
+            from .barriers import detect_barriers
+            from .doorway import (MARKDOWN_INLINE_CAP,
+                                  PAGE_MARKDOWN_CAP, _barrier_note)
+            final_url = view.url().toString()
+            title = view.title()
+
+            def fail(message):
+                self._finish_window_job(
+                    job, (200, {"state": "failed", "error": message}))
+
+            def complete(markdown, page_title, barrier_source):
+                # The screenshot lands even when the job then
+                # fails on a barrier: it shows the gate, the
+                # same as the doorway's shot.
+                shot_path = os.path.join(job["_dir"], "shot.png")
+                try:
+                    pixmap = view.grab()
+                    if pixmap.isNull() or not pixmap.save(
+                            shot_path, "PNG"):
+                        shot_path = None
+                except Exception:
+                    shot_path = None
+                barriers = detect_barriers(barrier_source, final_url)
+                human = [b for b in barriers if b.get("needs_human")]
+                if human:
+                    fail(_window_barrier_message(human[0]))
+                    return
+                if shot_path is None:
+                    fail("the page was read but a screenshot of "
+                         "the tab could not be saved")
+                    return
+                kept = markdown
+                if len(kept) > PAGE_MARKDOWN_CAP:
+                    kept = kept[:PAGE_MARKDOWN_CAP] + (
+                        "\n\n[the page was longer than %d "
+                        "characters; the rest was not kept]"
+                        % PAGE_MARKDOWN_CAP)
+                page_path = os.path.join(job["_dir"], "page.md")
+                try:
+                    with open(page_path, "w",
+                              encoding="utf-8") as handle:
+                        handle.write(kept)
+                except OSError as exc:
+                    _log_error(f"Window job could not save its "
+                               f"markdown: {exc}")
+                    fail("the page was read but its markdown "
+                         "could not be saved")
+                    return
+                inline = kept
+                truncated = False
+                if len(kept) > MARKDOWN_INLINE_CAP:
+                    inline = kept[:MARKDOWN_INLINE_CAP] + (
+                        "\n\n[cut here, the full text is %d "
+                        "characters, see page.md]" % len(kept))
+                    truncated = True
+                result = {"final_url": final_url,
+                          "title": page_title or title,
+                          "markdown": inline,
+                          "truncated": truncated,
+                          "markdown_path": page_path,
+                          "screenshot_path": shot_path}
+                notes = [_barrier_note(b) for b in barriers]
+                notes = [note for note in notes if note]
+                if notes:
+                    result["note"] = "; ".join(notes)
+                self._finish_window_job(
+                    job, (200, {"state": "done", "result": result}))
+
+            def got_text(page_text):
+                text = page_text if isinstance(page_text, str) else ""
+                complete(text, title, text)
+
+            def got_html(page_html):
+                if isinstance(page_html, str) and page_html.strip():
+                    from .html2md import html_to_markdown
+                    page_title, markdown, _links = html_to_markdown(
+                        page_html, final_url)
+                    complete(markdown, page_title, page_html)
+                else:
+                    # No HTML to convert: fall back to the
+                    # page's visible text.
+                    view.page().runJavaScript(
+                        "document.body ? document.body.innerText "
+                        ": ''", got_text)
+
+            try:
+                view.page().runJavaScript(
+                    "document.documentElement.outerHTML", got_html)
+            except Exception as exc:
+                _log_error(f"Window job could not read the "
+                           f"page: {exc}")
+                fail("the page loaded but could not be read")
 
         # --- menu bar (E8) -----------------------------------------
         def _menu_action(self, menu, text, slot, shortcut=None, parent=None):
@@ -3179,6 +3598,7 @@ def create_window(server, profile, start_url=None):
 
     window = Window()
     _attach_chat(window, QtCore, QtGui, QtWidgets)
+    _install_window_jobs(server, window)
     return window
 
 
@@ -5315,8 +5735,10 @@ def run_app(start_url=None):
     app.setOrganizationName("Forge Browser")
 
     # U27: one copy at a time — a second launch raises this one
-    # and exits. The guard is held for the life of the app.
-    guard = _take_single_instance()
+    # and exits (carrying the start URL, when it has one, so the
+    # running copy opens it in a new tab). The guard is held for
+    # the life of the app.
+    guard = _take_single_instance(start_url)
     if guard is None:
         return 0
     _lock, local_server = guard
@@ -5333,6 +5755,11 @@ def run_app(start_url=None):
     app.processEvents()
 
     server = LocalPageServer().start()
+    # v0.15: the window-job discovery file: another program on
+    # this PC finds the running window's job endpoint here. A
+    # failed write never stops the app; jobs are just
+    # unavailable, and the failure is in the debug log.
+    write_app_jobs_file(server)
     splash.showMessage("Starting the local page server…",
                        QtCore.Qt.AlignmentFlag.AlignHCenter |
                        QtCore.Qt.AlignmentFlag.AlignBottom,
@@ -5355,4 +5782,5 @@ def run_app(start_url=None):
     try:
         return app.exec()
     finally:
+        remove_app_jobs_file()
         server.stop()

@@ -7,6 +7,13 @@ no window, and uses the engine room only: each task opens a page
 in a real local engine, reads the rendered page as markdown, and
 takes a real PNG screenshot.
 
+The doorway is headless: no browser window ever shows its work.
+When the person wants to watch the browsing happen in the Forge
+Browser window itself, that is the window path, described at
+the end of this document ("The window path"). Both paths take
+an open job and answer in the same result shape; they differ in
+where the page is opened.
+
 ## Start it
 
 ```
@@ -173,3 +180,98 @@ Files live under `~/.forge/doorway/<task-id>/`:
 
 Task files stay on disk until the person deletes them; only the
 task listing is bounded.
+
+## The window path: jobs in the real browser window
+
+The window path hands the job to the Forge Browser program
+itself, so the browsing happens in a real tab in the window the
+person is looking at. It needs no extra process: the job
+endpoint lives on the app's own local page server, the one that
+already serves the start page.
+
+### Finding the window: the discovery file
+
+While the app runs, it writes `~/.forge/app-jobs.json`:
+
+```json
+{"port": 43117, "token": "9f2c41a0b7e5d3189f2c41a0b7e5d318"}
+```
+
+The port is the app's local page server port for this launch;
+the token is that server's per-launch token, the same one its
+state-changing routes already use. The file is written 0600
+(the token is a local secret) and removed when the app exits,
+so a client can tell a running window from a stale file: if
+nothing answers on the port, the window is gone.
+
+### Submitting a job
+
+POST /window-job on that port, with the token in the query (or
+in the body), and a JSON body:
+
+```json
+{"type": "open", "url": "https://example.org"}
+```
+
+Only `open` jobs exist on the window path in this version.
+Unlike the doorway, there is no queue to poll: the answer to
+the POST is the finished job, in the doorway's result shape:
+
+```json
+{"state": "done", "result": {"final_url": "...", "title": "...",
+ "markdown": "...", "truncated": false,
+ "markdown_path": "...", "screenshot_path": "..."}}
+{"state": "failed", "error": "the page wants a login; ..."}
+```
+
+Jobs run one at a time; a second POST waits for the first to
+finish. Errors before a job starts are plain JSON with the
+right HTTP status: 403 without the token, 400 for a bad body,
+a non-open type, or a URL the fetch fence refuses (the same
+fence as fetch and the doorway: local addresses are refused
+unless the app itself runs with FORGE_BROWSER_ALLOW_LOCAL=1).
+
+### What the job does in the window
+
+The job opens the URL in a new agent tab (the tabs marked
+with the robot) and makes it the current tab. The window
+raises once, when the job starts, so the person sees it
+happen. The job waits for the page to load (45 seconds at
+most), reads the rendered page as markdown the same way the
+doorway does, saves a screenshot of the tab to
+`~/.forge/doorway/<job-id>/shot.png` and the full markdown to
+`~/.forge/doorway/<job-id>/page.md` (the same layout as the
+doorway), and answers. The tab stays open when the job ends.
+
+A page that needs a human (captcha, login) fails the job
+plainly naming the barrier, and the tab stays open on the
+gate: the person clears it in the tab they can see. That is
+the handoff, the same one the app has always made, now
+visible in the window.
+
+### The window-read command
+
+```bash
+python3 -m forge.browser window-read https://example.org [--json]
+```
+
+`window-read` is the ready-made client. It reads the
+discovery file and posts the job to the running window. When
+no window is running, it launches the app on the URL first,
+waits for the window to come up, and then posts the job. The
+markdown it prints is the window's own read of the page; there
+is no headless fallback, so if the window path fails, the
+command fails plainly with the reason. `--json` prints the
+result as one JSON object (url, final_url, title, markdown,
+truncated, screenshot_path, markdown_path). `--max-chars N`
+caps the printed markdown; `--allow-local` allows local
+addresses, like fetch.
+
+### The second-launch ping
+
+Related, and older than jobs: launching the app again while
+it runs no longer drops the URL. The second launch's ping to
+the running copy carries the start URL, and the running
+window opens it in a new tab (words are resolved the way the
+address bar resolves them, so they open the search page). A
+launch with no URL still just raises the window, as before.

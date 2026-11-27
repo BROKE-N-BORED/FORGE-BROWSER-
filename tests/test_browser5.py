@@ -355,7 +355,13 @@ class StreamStallTests(unittest.TestCase):
 
         def blanks_forever():
             seen["n"] += 1
-            if seen["n"] > 100000:  # safety net, never reached
+            # Safety net, never reached on a correct reader:
+            # the stall deadline (0.05 s patched) must end the
+            # stream first. The cap has to outlast the deadline
+            # on a fast machine too — at 100000 the loop could
+            # reach EOF before 0.05 s of wall time passed, and
+            # the test failed on speed, not on behavior.
+            if seen["n"] > 10000000:
                 return b""
             return b"\n"
 

@@ -18,6 +18,7 @@
     history export <file>                    the visit history out as JSON
     reports                                  list the saved research reports
     doorway [--port N] [--host H]            the local doorway for other programs (Fyrn)
+    window-read URL [--json] [--max-chars N] read a page in the real browser window
     --version                                what changed in this version
 
 Human-readable output by default; --json prints the exact dicts the
@@ -740,6 +741,167 @@ def _cmd_doorway(args):
     return run_doorway(port=args.port, host=args.host)
 
 
+# How long window-read waits for a launched window to come up,
+# and how long one window job may take before the wait gives up.
+_WINDOW_LAUNCH_WAIT_S = 60
+_WINDOW_JOB_TIMEOUT_S = 180
+
+
+def _read_app_jobs():
+    """(port, token) from the running window's discovery file
+    (~/.forge/app-jobs.json), or None when no window is running
+    (or the file is not readable as one)."""
+    path = os.path.join(os.path.expanduser("~"), ".forge",
+                        "app-jobs.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return int(data["port"]), str(data["token"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _app_endpoint_alive(port, timeout=2):
+    """True when the app's local page server answers on the
+    port: any HTTP answer at all means the server is up."""
+    import urllib.error
+    import urllib.request
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/", timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+def _post_window_job(port, token, url, timeout=_WINDOW_JOB_TIMEOUT_S):
+    """POST one open job to the running window; returns
+    (status, answer). Raises BrowserError, in plain words, when
+    the window cannot be reached or its answer is not JSON."""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    body = json.dumps({"type": "open", "url": url}).encode("utf-8")
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/window-job"
+        f"?token={urllib.parse.quote(token)}",
+        data=body, headers={"Content-Type": "application/json"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
+            status, raw = resp.status, resp.read()
+    except urllib.error.HTTPError as exc:
+        status, raw = exc.code, exc.read()
+    except (urllib.error.URLError, OSError) as exc:
+        raise BrowserError(
+            f"the browser window did not answer ({exc})") from exc
+    try:
+        answer = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise BrowserError(
+            "the browser window sent back an answer that was "
+            "not JSON") from None
+    if not isinstance(answer, dict):
+        raise BrowserError(
+            "the browser window sent back an answer that was "
+            "not a JSON object")
+    return status, answer
+
+
+def _launch_app_detached(url):
+    """Start the Forge Browser window on the URL, detached (the
+    style Fyrn's open_in_browser uses): its own session, output
+    to nowhere, this command does not wait on it."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    return subprocess.Popen(
+        [sys.executable, "-m", "forge.browser", "app", url],
+        cwd=root, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def _wait_for_window_app(timeout=None):
+    """Poll the discovery file until the launched window's page
+    server answers; (port, token), or None when the wait runs
+    out."""
+    if timeout is None:
+        timeout = _WINDOW_LAUNCH_WAIT_S
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        found = _read_app_jobs()
+        if found is not None and _app_endpoint_alive(found[0]):
+            return found
+        time.sleep(0.5)
+    return None
+
+
+def _cmd_window_read(args):
+    """Read one page in the real Forge Browser window: the page
+    opens in an agent tab the person can watch, and the
+    markdown is the window's own read of the rendered page.
+    When no window is running, one is launched on the URL
+    first. There is no headless fallback: if the window path
+    fails, the command fails plainly, the way fetch fails."""
+    from ._http import check_fetch_url
+    url = (args.url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise BrowserError(
+            f"window-read only takes http(s) pages, "
+            f"refused {args.url!r}")
+    check_fetch_url(url, allow_local=args.allow_local)
+    endpoint = _read_app_jobs()
+    if endpoint is not None and not _app_endpoint_alive(endpoint[0]):
+        endpoint = None  # a stale discovery file: the app is gone
+    if endpoint is None:
+        _launch_app_detached(url)
+        endpoint = _wait_for_window_app()
+        if endpoint is None:
+            raise BrowserError(
+                "the browser window could not be started")
+    port, token = endpoint
+    status, answer = 0, {}
+    for _attempt in range(20):
+        status, answer = _post_window_job(port, token, url)
+        if status != 503:
+            break
+        # 503: the window is still starting (its job handler is
+        # installed as the window is built). Wait and retry.
+        time.sleep(1)
+    if status != 200 or answer.get("state") not in ("done", "failed"):
+        raise BrowserError(
+            answer.get("error")
+            or f"the window refused the job (HTTP {status})")
+    if answer["state"] == "failed":
+        raise BrowserError(answer.get("error") or "the window job failed")
+    result = answer["result"]
+    markdown = result.get("markdown", "")
+    truncated = bool(result.get("truncated"))
+    if args.max_chars and len(markdown) > args.max_chars:
+        markdown = markdown[:args.max_chars]
+        truncated = True
+    if args.json:
+        _print_json({"url": url,
+                     "final_url": result.get("final_url", url),
+                     "title": result.get("title", ""),
+                     "markdown": markdown,
+                     "truncated": truncated,
+                     "screenshot_path": result.get("screenshot_path"),
+                     "markdown_path": result.get("markdown_path")})
+        return 0
+    print(f"# {result.get('title') or result.get('final_url') or url}")
+    print(f"Source: {result.get('final_url', url)}")
+    print()
+    print(markdown)
+    if truncated:
+        print()
+        print(f"[cut here: the full text is in "
+              f"{result.get('markdown_path')}]")
+    return 0
+
+
 def _cmd_open(args):
     from .cdp import open_browser_window
     result = open_browser_window(args.url)
@@ -934,6 +1096,18 @@ def main(argv=None):
     p.add_argument("--host", default=None,
                    help="loopback address to bind (default 127.0.0.1)")
     p.set_defaults(func=_cmd_doorway)
+
+    p = sub.add_parser("window-read", help="read a page in the real "
+                                           "browser window (starts "
+                                           "the window if needed)")
+    p.add_argument("url")
+    p.add_argument("--max-chars", type=int, default=None,
+                   help="cap the printed markdown at this many "
+                        "characters (default: the window's own cap)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--allow-local", action="store_true",
+                   help="also read 127.0.0.1 / LAN addresses")
+    p.set_defaults(func=_cmd_window_read)
 
     args = parser.parse_args(argv)
     # G-C1: the vault add/remove site check is scoped to the vault

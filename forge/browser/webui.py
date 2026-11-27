@@ -7,6 +7,7 @@ CLI (no API key, no account). Plain standard library.
 """
 
 import html
+import json
 import re
 import secrets
 import threading
@@ -647,6 +648,82 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_json(self, status, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        for name, value in self._SECURITY_HEADERS:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        params = urllib.parse.parse_qs(parsed.query)
+        if parsed.path != "/window-job":
+            self._send_json(404, {"error": "unknown endpoint"})
+            return
+        # The window-job route (v0.15): another program on this
+        # PC hands the running window a browsing job. The body
+        # is one small JSON object, never more.
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._send_json(
+                400, {"error": "the request length was not a "
+                               "number"})
+            return
+        if length > 65536:
+            self._send_json(
+                413, {"error": "the request body is too large "
+                               "for a job"})
+            return
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            self._send_json(
+                400, {"error": "the request body was empty"})
+            return
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._send_json(
+                400, {"error": "the request body was not valid "
+                               "JSON"})
+            return
+        if not isinstance(data, dict):
+            self._send_json(
+                400, {"error": "the request body must be a JSON "
+                               "object"})
+            return
+        # The token gate, the same pattern as the wipe and
+        # rebuild routes (G-S6): a job changes what the window
+        # is showing, so it needs the per-launch token, in the
+        # query or the body. Without it the answer is 403,
+        # plainly, like those routes.
+        token = self._token()
+        given = (params.get("token", [""])[0]
+                 or str(data.get("token") or ""))
+        if token is None or given != token:
+            self._send_json(
+                403, {"error": "that request is missing its "
+                               "token, so the job was refused"})
+            return
+        handler = getattr(self.server, "job_handler", None)
+        if handler is None:
+            self._send_json(
+                503, {"error": "window jobs are not available "
+                               "in this window"})
+            return
+        try:
+            status, payload = handler(data)
+        except Exception:
+            self._send_json(
+                500, {"error": "the window job hit an internal "
+                               "error"})
+            return
+        self._send_json(status, payload)
+
     def _token(self):
         return getattr(self.server, "token", None)
 
@@ -769,14 +846,19 @@ class LocalPageServer:
     """Serves Forge Browser's own pages on 127.0.0.1 (app use).
 
     Each launch mints a random token (G-S6): the state-changing
-    routes (/history-clear's confirm, /brief-refresh) refuse
-    requests without it, so another local process that finds the
-    port cannot wipe history or trigger work. The app's own pages
-    carry the token in their links."""
+    routes (/history-clear's confirm, /brief-refresh, and the
+    POST /window-job route for window jobs) refuse requests
+    without it, so another local process that finds the port
+    cannot wipe history or trigger work. The app's own pages
+    carry the token in their links; window-job clients read it
+    from the discovery file (~/.forge/app-jobs.json)."""
 
     def __init__(self):
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self._server.token = secrets.token_hex(16)
+        # v0.15: the window-job handler, installed by the app
+        # (create_window) once a window exists to do the work.
+        self._server.job_handler = None
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever,
                                         daemon=True)
@@ -784,6 +866,14 @@ class LocalPageServer:
     @property
     def token(self):
         return self._server.token
+
+    @property
+    def job_handler(self):
+        return self._server.job_handler
+
+    @job_handler.setter
+    def job_handler(self, handler):
+        self._server.job_handler = handler
 
     @property
     def home_url(self):

@@ -552,6 +552,7 @@ python3 -m forge.browser vault create | list | add SITE | remove SITE
 python3 -m forge.browser history export out.json   # the visit history out as JSON
 python3 -m forge.browser reports                   # the saved research reports
 python3 -m forge.browser doorway [--port N] [--host H]  # the local doorway for other programs (Fyrn)
+python3 -m forge.browser window-read URL [--json]  # read a page in the real browser window
 python3 -m forge.browser --version                 # what changed in this version
 ```
 
@@ -572,6 +573,19 @@ while it runs. Local-only binding is the protection (no auth, no
 key), task URLs are fenced the same as the browser's own fetches,
 and a page that needs a human fails plainly. The full contract,
 with curl and Python examples, is in `docs/DOORWAY.md`.
+
+The doorway is headless. When the browsing should happen where
+the person can watch it, the window path does the same open job
+in the Forge Browser window itself: while the app runs it
+writes `~/.forge/app-jobs.json` (its local page server's port
+and per-launch token), and a token-gated POST /window-job on
+that server opens the page in a real agent tab, reads it, and
+answers in the doorway's result shape. A page that needs a
+human fails the job and leaves the tab open on the gate for
+the person to clear. The ready-made client is
+`python3 -m forge.browser window-read URL [--json]`, which
+launches the window first when none is running. The window
+path is specified in `docs/DOORWAY.md` too.
 
 ## Search
 
@@ -734,7 +748,7 @@ FORGE_SEARXNG_URL) to put in the shell once installed.
 
 ## What is in the folder
 
-`forge/browser/` (the package), `tests/` (1100 checks),
+`forge/browser/` (the package), `tests/` (1144 checks),
 `test-forge-browser.sh` (the guided test above), `install.sh`,
 `run.sh`, `browser-setup.sh` (optional engines), and this file.
 The engine room is also wired into Code Forge as a tool; that
@@ -746,7 +760,7 @@ wiring changes nothing in this build.
 python3 -m unittest discover -s tests -p "test_browser*.py"
 ```
 
-Verified in the sandbox on 2026-11-19: 1100 checks, all green
+Verified in the sandbox on 2026-11-27: 1144 checks, all green
 (offline suite, including a fake CDP server exercising the real
 WebSocket/CDP code).
 The program itself was also run for real in the sandbox (offscreen

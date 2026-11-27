@@ -1,5 +1,47 @@
 # Forge Browser — Changelog
 
+## 0.15 - 2026-11-27
+
+Browsing jobs in the real browser window. Until now, when
+another program on this PC (Fyrn) browsed through Forge
+Browser, the work happened invisibly in the engine room:
+the window was never involved. Now the browsing can happen
+in the window itself, where the person can watch it.
+1144 checks, all green.
+
+- A second launch now delivers its page to the running
+  window: launching Forge Browser with a page address
+  while it is already open opens that page in a new tab
+  there, instead of the address being silently dropped.
+  Words instead of an address open the in-window search
+  page, like typing them in the address bar.
+- The running window takes browsing jobs. While the app
+  runs it writes a small discovery file
+  (~/.forge/app-jobs.json, owner-only, removed on exit)
+  naming a local endpoint other programs can hand a job
+  to. A job opens an agent tab (the robot-marked tabs) on
+  the page in the real window, waits for it to load,
+  reads it, and answers with the page text, the final
+  address, and a screenshot of the tab. One job at a
+  time; the tab stays open afterwards.
+- A page that needs a human (a login or a captcha) fails
+  the job plainly naming the gate, and its tab stays open
+  in the window so the person can handle it there. The
+  browser still never solves human checks.
+- New command: window-read. It reads a page through the
+  running window (starting the browser first if it is not
+  running) and prints the same shaped answer as fetch,
+  plus the screenshot path. There is no headless fallback:
+  the text always comes from the window's own read.
+- docs/DOORWAY.md now says plainly that the original
+  doorway is the headless path, and documents the window
+  path beside it.
+- One test-harness repair: the chat streaming stall test
+  could run out of blank lines before its own stall
+  deadline on a fast machine and fail on speed. The
+  browser's stall behavior was already correct; the
+  test's blank-line supply now outlasts the deadline.
+
 ## 0.14 - 2026-11-19
 
 The Review 5 list, built: the seven findings from the
