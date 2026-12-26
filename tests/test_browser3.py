@@ -3102,8 +3102,8 @@ class CompareTests(unittest.TestCase):
         from forge.browser.compare import compare_table_html
         rows = [{"title": "Gear A", "url": "", "fields": {"price": "$42"}}]
         page = compare_table_html(rows, ["price"])
-        self.assertIn("#101216", page)
-        self.assertIn("#171b22", page)
+        self.assertIn("#0d0b09", page)
+        self.assertIn("#1a1512", page)
         self.assertNotIn("#f0ede6", page)
 
     def test_compare_table_text_fits_cap(self):
@@ -5201,7 +5201,7 @@ class ResearchAuditTests(unittest.TestCase):
         from forge.browser.webui import PAGE_STYLE
         page = report_to_html("# Research: gears\n\ntext\n")
         self.assertIn(PAGE_STYLE, page)
-        self.assertIn("background:#101216", page)
+        self.assertIn("background:#0d0b09", page)
         self.assertIn("color:#ffb347", page)
         self.assertNotIn("color:#222", page)
         self.assertNotIn("#1a5fb4", page)

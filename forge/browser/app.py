@@ -63,34 +63,97 @@ _CHAT_DOCK_MIN_WIDTH = 240
 # Tab text color is deliberately NOT set here: the group colors
 # (N12) paint tab text through the palette, and a stylesheet
 # color would override them.
+# UNSLOP PROOF (v0.16 candidate, not shipped): the flat colors
+# become a warm surface ladder — near-black warm charcoal base,
+# one step up for bars and the dock, one more for fields and the
+# transcript, one more for raised buttons — separated by 1px warm
+# hairlines instead of identical boxes. Ember (#ffb347) is spent
+# only on focus rings, the load chunk, and the one primary action
+# (Send). Depth beyond flat color lives in the start page's CSS,
+# not here, so this sheet stays cheap on a 2-core PC.
 EMBER_STYLESHEET = """
-QMainWindow, QDockWidget, QDialog { background: #14161a; color: #e8e4da; }
-QToolBar { background: #1a1d22; border: none; spacing: 4px; }
+QMainWindow, QDialog { background: #0d0b09; color: #ece4d4; }
+QDockWidget { background: #12100d; color: #ece4d4; }
+QToolBar { background: #141110; border: none;
+  border-bottom: 1px solid #2c241b; spacing: 6px; padding: 4px 6px; }
+QToolBar QToolButton { background: transparent; border: none;
+  border-radius: 8px; padding: 5px 8px; color: #ece4d4; }
+QToolBar QToolButton:hover { background: #241d18; }
+QToolBar QToolButton:pressed { background: #171310; }
+QToolButton { background: #241d18; color: #ece4d4;
+  border: 1px solid #3a2f23; border-radius: 8px; padding: 4px 8px; }
+QToolButton:hover { background: #2e251e; }
+QToolButton:pressed { background: #171310; }
 QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QListWidget {
-  background: #171b22; color: #e8e4da; border: 1px solid #2c313a;
-  border-radius: 6px; }
-QPushButton { background: #23272f; color: #e8e4da;
-  border: 1px solid #3a3f48; border-radius: 6px; padding: 4px 10px; }
-QPushButton:hover { border-color: #ffb347; }
-QPushButton:pressed { background: #2c313a; }
-QPushButton:disabled { color: #6e6a60; }
-QTabWidget::pane { border: none; background: #14161a; }
-QTabBar::tab { background: #1a1d22; padding: 6px 12px; border: none; }
-QTabBar::tab:selected { background: #23272f; }
-QMenuBar, QMenu { background: #1a1d22; color: #e8e4da; }
-QMenu::item:selected { background: #2c313a; }
-QStatusBar { background: #1a1d22; color: #9a958a; }
-QStatusBar::item { border: none; }
-QDockWidget::title { background: #1a1d22; color: #e8e4da; padding: 4px; }
-QLabel, QCheckBox { color: #e8e4da; }
-QToolButton#models_toggle { background: #23272f; color: #e8e4da;
-  border: 1px solid #3a3f48; border-radius: 6px; padding: 4px 8px; }
-QToolButton#models_toggle:hover { border-color: #ffb347; }
-QToolButton#models_toggle:checked { background: #2c313a;
+  background: #1a1512; color: #ece4d4; border: 1px solid #33291f;
+  border-radius: 8px; padding: 4px 8px;
+  selection-background-color: #4a3826; }
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
+QComboBox:focus, QSpinBox:focus, QListWidget:focus {
   border-color: #ffb347; }
-QProgressBar { background: #171b22; border: 1px solid #2c313a;
-  border-radius: 4px; color: #e8e4da; }
+QLineEdit#address_bar { background: #201913; border: 1px solid #3a2f23;
+  border-radius: 15px; padding: 7px 14px; font-size: 14px; }
+QLineEdit#address_bar:focus { background: #251b11;
+  border-color: #ffb347; }
+QPushButton { background: #241d18; color: #ece4d4;
+  border: 1px solid #3a2f23; border-radius: 8px; padding: 5px 12px; }
+QPushButton:hover { background: #2e251e; }
+QPushButton:pressed { background: #171310; }
+QPushButton:disabled { color: #6f6656; border-color: #2c241b; }
+QPushButton#send_button { background: #ffb347; color: #1a1206;
+  border: 1px solid #ffb347; font-weight: bold; }
+QPushButton#send_button:hover { background: #ffc06e;
+  border-color: #ffc06e; }
+QPushButton#send_button:pressed { background: #ff9d2e;
+  border-color: #ff9d2e; }
+QPushButton#send_button:disabled { background: #241d18;
+  color: #6f6656; border-color: #2c241b; }
+QTabWidget::pane { border: none; background: #0d0b09; }
+QTabBar::tab { background: transparent; padding: 7px 14px;
+  margin: 3px 2px 0 2px; border: none;
+  border-top-left-radius: 9px; border-top-right-radius: 9px; }
+QTabBar::tab:hover:!selected { background: #141110; }
+QTabBar::tab:selected { background: #1a1512; }
+QMenuBar, QMenu { background: #141110; color: #ece4d4; }
+QMenu::item:selected { background: #2e251e; }
+QStatusBar { background: #141110; color: #a79c8a;
+  border-top: 1px solid #2c241b; }
+QStatusBar::item { border: none; }
+QDockWidget::title { background: #141110; color: #ece4d4;
+  padding: 8px 10px; border-bottom: 1px solid #2c241b; }
+QWidget#chat_panel { background: #12100d;
+  border-left: 1px solid #2c241b; }
+QLabel, QCheckBox { color: #ece4d4; }
+QLabel#brain_header { color: #ece4d4; font-size: 13px;
+  font-weight: bold; padding: 2px 0; }
+QLabel#turn_status { color: #a79c8a; font-size: 12px; }
+QLabel#research_progress { color: #a79c8a; font-size: 12px; }
+QTextEdit#chat_log { background: #171310; border: 1px solid #2c241b;
+  border-radius: 10px; padding: 8px; }
+QPlainTextEdit#chat_entry { background: #1a1512;
+  border: 1px solid #3a2f23; border-radius: 10px; padding: 8px; }
+QPlainTextEdit#chat_entry:focus { border-color: #ffb347; }
+QToolButton#models_toggle { background: transparent; color: #a79c8a;
+  border: none; border-top: 1px solid #2c241b; border-radius: 0;
+  padding: 8px 2px 2px 2px; font-weight: bold; text-align: left; }
+QToolButton#models_toggle:hover { color: #ece4d4; }
+QToolButton#models_toggle:checked { color: #ece4d4; }
+QProgressBar { background: #1a1512; border: 1px solid #33291f;
+  border-radius: 4px; color: #ece4d4; }
 QProgressBar::chunk { background: #ffb347; }
+QScrollBar:vertical { background: transparent; width: 10px;
+  margin: 0; }
+QScrollBar::handle:vertical { background: #3a2f23;
+  border-radius: 5px; min-height: 24px; }
+QScrollBar::handle:vertical:hover { background: #57493c; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+  height: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px;
+  margin: 0; }
+QScrollBar::handle:horizontal { background: #3a2f23;
+  border-radius: 5px; min-width: 24px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+  width: 0; }
 """
 
 # N7: tab titles — raw and tidy alike — are capped at this many
@@ -390,7 +453,7 @@ def load_failed_html(url):
     return ("<!doctype html><html><head><meta charset=\"utf-8\">"
             "<title>Could not reach this page</title><style>"
             "body{font-family:sans-serif;margin:48px;"
-            "background:#101216;color:#e8e4da}</style></head><body>"
+            "background:#0d0b09;color:#e8e4da}</style></head><body>"
             "<h1>Could not reach this page</h1>"
             f"<p>Forge Browser could not open {shown}.</p>"
             "<p>Check the address, or check your connection, "
@@ -985,6 +1048,7 @@ def create_window(server, profile, start_url=None):
                     QtCore.QUrl(server.home_url)))
             home_act.setToolTip("Home")
             self.address = QtWidgets.QLineEdit()
+            self.address.setObjectName("address_bar")
             self.address.setPlaceholderText(
                 "Type an address, or words to search")
             self.address.returnPressed.connect(self._go)
@@ -1321,7 +1385,7 @@ def create_window(server, profile, start_url=None):
             bar = self.tabs.tabBar()
             if len(groups) < 2:
                 for i in range(self.tabs.count()):
-                    bar.setTabTextColor(i, QtGui.QColor())
+                    bar.setTabTextColor(i, QtGui.QColor("#e8e4da"))
                 return
             colors = assign_group_colors([g["name"] for g in groups])
             index_of = {id(item): i for i, item in enumerate(items)}
@@ -1649,7 +1713,7 @@ def create_window(server, profile, start_url=None):
                 return ("<!doctype html><html><head><meta charset=\"utf-8\">"
                         "<title>Comparison</title><style>"
                         "body{font-family:sans-serif;margin:24px;"
-                        "background:#101216;color:#e8e4da}</style></head>"
+                        "background:#0d0b09;color:#e8e4da}</style></head>"
                         f"<body><p>{html.escape(text)}</p></body></html>")
 
             if not rows:
@@ -3746,7 +3810,12 @@ def _attach_chat(window, QtCore, QtGui, QtWidgets):
     dock = QtWidgets.QDockWidget("Chat: talk to your browser", window)
     dock.setObjectName("chat_dock")  # saveState needs a name
     panel = QtWidgets.QWidget()
+    panel.setObjectName("chat_panel")
     layout = QtWidgets.QVBoxLayout(panel)
+    # UNSLOP PROOF: breathing room — the dock reads as one panel
+    # with a hierarchy, not a stack of boxes edge to edge.
+    layout.setContentsMargins(12, 10, 12, 12)
+    layout.setSpacing(9)
     header = QtWidgets.QLabel(brain_header_text())
     header.setObjectName("brain_header")
     header.setWordWrap(True)
@@ -3777,7 +3846,7 @@ def _attach_chat(window, QtCore, QtGui, QtWidgets):
     log.setReadOnly(True)
     # G-UX9: the log is capped — it used to grow for the session.
     log.document().setMaximumBlockCount(_CHAT_LOG_BLOCKS)
-    layout.addWidget(log)
+    layout.addWidget(log, 1)
     # G-UX9: Clear and Export for the chat log.
     log_row = QtWidgets.QHBoxLayout()
     clear_chat_btn = QtWidgets.QPushButton("Clear chat")
@@ -3845,6 +3914,7 @@ def _attach_chat(window, QtCore, QtGui, QtWidgets):
     # buttons in a row pinned the dock's minimum width past 400.
     button_grid = QtWidgets.QGridLayout()
     send = QtWidgets.QPushButton("Send")
+    send.setObjectName("send_button")
     summarize_btn = QtWidgets.QPushButton("Summarize")
     mic_btn = QtWidgets.QPushButton("🎤 Hold to talk")
     mic_btn.setObjectName("voice_button")
@@ -4150,9 +4220,9 @@ def _attach_chat(window, QtCore, QtGui, QtWidgets):
     # stylesheet survives repolish.
     palette = panel.palette()
     palette.setColor(QtGui.QPalette.ColorRole.Window,
-                     QtGui.QColor("#14161a"))
+                     QtGui.QColor("#12100d"))
     panel.setPalette(palette)
-    scroll.viewport().setStyleSheet("background-color: #14161a;")
+    scroll.viewport().setStyleSheet("background-color: #12100d;")
     panel.setAutoFillBackground(True)
     dock.setWidget(scroll)
     # G-UX4 (extension): the dock is freely resizable by dragging
@@ -5701,7 +5771,7 @@ def _splash_pixmap(QtGui, QtCore):
     card, drawn in code so it needs no image file. The Qt modules
     arrive as arguments because app.py loads Qt lazily."""
     pixmap = QtGui.QPixmap(360, 160)
-    pixmap.fill(QtGui.QColor("#101216"))
+    pixmap.fill(QtGui.QColor("#0d0b09"))
     painter = QtGui.QPainter(pixmap)
     painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
     painter.setPen(QtGui.QPen(QtGui.QColor("#ffb347")))

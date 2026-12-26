@@ -1,5 +1,60 @@
 # Forge Browser — Changelog
 
+## 0.16 - 2026-12-25
+
+A new look for the whole program. The window, the start
+page, and the chat dock used to read as a stack of identical
+dark boxes. They now share one Forge look: warm charcoal
+surfaces in steps, thin warm lines instead of box walls,
+cream text, and the ember orange spent only where it means
+something. Nothing moved and nothing was removed: every
+button, menu, and window works exactly where it did.
+
+- The main window: tabs, toolbar, and menus follow the
+  stepped surfaces. The address bar is a rounded pill that
+  lights its edge in ember when you type in it. Buttons stay
+  quiet until you point at them.
+- The start page: the search box is now one raised panel
+  floating over a faint ember glow, with the flame mark
+  beside the Forge Browser name. Quick links are quiet
+  pills, the morning brief is one calm panel, and the
+  engine line at the bottom is plain text instead of
+  another box. The page scrollbar is slim and warm now,
+  not the bright white bar it was.
+- The chat dock reads as one panel with a clear order:
+  brain line, conversation, status, typing box, Send. Send
+  is the one ember-filled button. Models and AI stays the
+  dock's single settings sheet at the bottom, kept quiet
+  until opened.
+- The same look runs through the rest of the program:
+  Settings, Bookmarks, History, Research Reports,
+  Downloads, the Vault, Add a Login, Memory, How to Use,
+  the find bar, menus, and the prompt windows, plus
+  Forge's own pages (search results, History, Memory,
+  research reports, comparisons, and error pages). The
+  last blue-grey surfaces in those pages are now warm.
+- One fix riding along: a tab with no group color could
+  show its title in a dark color you could not read. It
+  now resets to the same cream as the other tab titles.
+  Group colors are untouched.
+
+Where the look came from, and what each source changed:
+the stepped near-black surfaces and thin lines follow the
+surface ladder in Raycast's design system, kept warm with
+Forge's own ember instead of that system's colors. The
+rule that ember appears only on the main action, focus,
+and live status follows Linear's one scarce accent. The
+start page's single floating search panel follows the Arc
+Search pattern of pulling the page into one card over a
+dimmed ground. Keeping model choices in the one existing
+sheet at the bottom of the dock, with everything behind it
+kept quiet, follows the Perplexity model sheet pattern.
+
+Honest limits: this version was checked in a sandbox,
+including screenshots of the main window and each dialog.
+What it looks like and how it runs on your PC is still
+yours to judge; that verdict is the one that counts.
+
 ## 0.15 - 2026-11-27
 
 Browsing jobs in the real browser window. Until now, when

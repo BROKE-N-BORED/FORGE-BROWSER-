@@ -19,43 +19,72 @@ from . import engines
 from .search import search as keyless_search
 
 _STYLE = """
-body { font-family: sans-serif; background: #101216; color: #e8e4da;
-       margin: 0; padding: 48px 24px; }
-.wrap { max-width: 760px; margin: 0 auto; }
-h1 { font-size: 34px; letter-spacing: 1px; margin: 0 0 4px; }
+body { font-family: sans-serif; color: #ece4d4; margin: 0;
+       padding: 40px 24px 48px;
+       background:
+         radial-gradient(720px 340px at 50% -120px,
+           rgba(255, 141, 40, 0.17), rgba(255, 141, 40, 0) 70%),
+         radial-gradient(1100px 700px at 50% 115%,
+           rgba(255, 179, 71, 0.05), rgba(255, 179, 71, 0) 60%),
+         #0d0b09; }
+.wrap { max-width: 720px; margin: 0 auto; }
+h1 { font-size: 25px; letter-spacing: 3px; font-weight: 600;
+     margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
 h1 .dot { color: #ffb347; }
-.sub { color: #9a958a; margin: 0 0 28px; }
-form { display: flex; gap: 8px; margin-bottom: 28px; }
-input[type=text] { flex: 1; padding: 12px 14px; font-size: 16px;
-  background: #171b22; color: #e8e4da; border: 1px solid #2c313a;
-  border-radius: 8px; }
-button { padding: 12px 20px; font-size: 16px; background: #ffb347;
-  color: #14161a; border: 0; border-radius: 8px; cursor: pointer; }
+h1 .flame { display: inline-flex; line-height: 0; }
+.sub { color: #a79c8a; margin: 0 0 22px; line-height: 1.55; }
+form { display: flex; gap: 8px; align-items: center;
+  background: rgba(32, 25, 19, 0.88);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border: 1px solid #453723; border-radius: 18px;
+  padding: 8px 8px 8px 18px; margin: 0 0 30px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5),
+              0 0 0 1px rgba(255, 179, 71, 0.05),
+              0 0 34px rgba(255, 141, 40, 0.10); }
+input[type=text] { flex: 1; padding: 10px 0; font-size: 16px;
+  background: transparent; color: #ece4d4; border: 0; outline: none; }
+input[type=text]::placeholder { color: #8a7f6d; }
+button { padding: 11px 22px; font-size: 15px; font-weight: 600;
+  background: #ffb347; color: #1a1206; border: 0; border-radius: 12px;
+  cursor: pointer; }
+button:hover { background: #ffc06e; }
 a { color: #ffb347; text-decoration: none; }
 a:hover { text-decoration: underline; }
-.result { margin: 0 0 20px; }
-.result .t { font-size: 17px; }
-.result .u { color: #7fae7a; font-size: 13px; word-break: break-all; }
-.result .s { color: #b9b4a8; font-size: 14px; margin-top: 2px; }
-.status { background: #171b22; border: 1px solid #2c313a;
-  border-radius: 8px; padding: 14px 18px; font-size: 14px;
-  line-height: 1.7; color: #b9b4a8; white-space: pre-wrap; }
-.quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 28px; }
-.quick a { background: #171b22; border: 1px solid #2c313a;
-  border-radius: 16px; padding: 6px 14px; font-size: 14px; }
-.brief-box { background: #171b22; border: 1px solid #2c313a;
-  border-radius: 8px; padding: 14px 18px; margin-bottom: 28px; }
-.brief-box h2 { font-size: 18px; margin: 0 0 8px; }
+.result { margin: 0 0 18px; }
+.result .t { font-size: 16px; }
+.result .u { color: #8fa383; font-size: 13px; word-break: break-all; }
+.result .s { color: #c9c0ae; font-size: 14px; margin-top: 2px; }
+.status { border-top: 1px solid #2c241b; padding: 14px 2px 0;
+  font-size: 13px; line-height: 1.7; color: #a79c8a;
+  white-space: pre-wrap; }
+.quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 30px; }
+.quick a { background: rgba(26, 21, 18, 0.75); color: #ece4d4;
+  border: 1px solid #2c241b; border-radius: 999px;
+  padding: 7px 15px; font-size: 14px; }
+.quick a:hover { border-color: #ffb347; text-decoration: none; }
+.brief-box { background: rgba(20, 17, 16, 0.82);
+  border: 1px solid #2c241b; border-radius: 16px;
+  padding: 20px 22px 8px; margin-bottom: 30px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.brief-box h2 { font-size: 17px; letter-spacing: 0.4px;
+  margin: 0 0 10px; }
 .brief-box .result { margin-bottom: 12px; }
-.tip { color: #9a958a; font-size: 14px; margin: 0 0 28px; }
-.tip b { color: #e8e4da; }
+.brief-box .sub { margin-bottom: 14px; }
+.tip { color: #a79c8a; font-size: 14px; margin: 0 0 22px; }
+.tip b { color: #ece4d4; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3a2f23; border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: #57493c; }
+::-webkit-scrollbar-button { width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
 """
 
 # Q5: the one dark page style for the browser's own engine-room
 # pages — compare.py and research.py build on this, so the app's
 # pages share one look instead of drifting apart.
 PAGE_STYLE = ("body{font-family:sans-serif;margin:24px;"
-              "background:#101216;color:#e8e4da}"
+              "background:#0d0b09;color:#e8e4da}"
               "a{color:#ffb347}")
 
 
@@ -447,7 +476,7 @@ def start_page(token=None):
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <title>Forge Browser</title><style>{_STYLE}</style></head>
 <body><div class="wrap">
-<h1>FORGE BROWSER<span class="dot">.</span></h1>
+<h1><span class="flame"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="fb-flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff7a1a"/><stop offset="0.55" stop-color="#ffb347"/><stop offset="1" stop-color="#ffd98a"/></linearGradient></defs><path fill="url(#fb-flame)" d="M12 1.8c.9 3.2-.6 5-2.1 6.8C8.4 10.4 7 12.3 7 14.6A5.1 5.1 0 0 0 12.1 19.7 5.1 5.1 0 0 0 17.2 14.6c0-1.7-.7-3-1.5-4.3-.3 1-.9 1.7-1.8 2.1.4-2.9-.3-6.4-1.9-10.6zM12 22.2a3.4 3.4 0 0 1-3.4-3.4c0-1.4.8-2.4 1.6-3.4.6-.8 1.3-1.6 1.8-2.7.5 1.1 1.2 1.9 1.8 2.7.8 1 1.6 2 1.6 3.4A3.4 3.4 0 0 1 12 22.2z"/></svg></span>FORGE BROWSER<span class="dot">.</span></h1>
 <p class="sub">Your browser. No accounts, no API keys.
 Nothing leaves this machine. Visits and page text are kept on this PC:
 <a href="/history">History</a> · <a href="/memory">Memory</a>.</p>

@@ -572,14 +572,14 @@ class QtReviewTests(unittest.TestCase):
         window = self.window
         scroll = window.findChild(QtWidgets.QScrollArea, "chat_scroll")
         panel = scroll.widget()
-        dark = QtGui.QColor("#14161a")
+        dark = QtGui.QColor("#12100d")
         self.assertEqual(
             panel.palette().color(QtGui.QPalette.ColorRole.Window),
             dark)
         # The viewport carries its dark background as a
         # stylesheet: its palette does not stick (Qt's repolish
         # resets it), so the palette is the wrong thing to read.
-        self.assertIn("#14161a", scroll.viewport().styleSheet())
+        self.assertIn("#12100d", scroll.viewport().styleSheet())
 
     def test_dock_minimum_covers_panel_plus_scrollbar(self):
         # At the narrowest dock the 2x2 button rows must fit: the
